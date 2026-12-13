@@ -10,47 +10,62 @@ function normalizeAnswer(value: string) {
     .trim()
 }
 
+const irregularEnglishForms: Record<string, string> = {
+  drew: 'draw',
+  drawn: 'draw',
+  wrote: 'write',
+  written: 'write',
+  was: 'be',
+  were: 'be',
+  is: 'be',
+  are: 'be',
+  has: 'have',
+}
+
+const irregularArabicForms: Record<string, string> = {
+  دفاتر: 'دفتر', خرائط: 'خريطة', كتب: 'كتاب', قراء: 'قارئ',
+  اسئلة: 'سؤال', اقلام: 'قلم', اشجار: 'شجرة', فصول: 'فصل',
+  هوامش: 'هامش', اوراق: 'ورقة', رسومات: 'رسم', معلومات: 'معلومة',
+}
+const arabicPrefixes = ['وال', 'فال', 'بال', 'كال', 'لل', 'ال', 'و', 'ف', 'ب', 'ك', 'ل', 'ي', 'ت', 'ن', 'ا']
+const arabicSuffixes = ['كما', 'هما', 'تما', 'ون', 'ين', 'ات', 'ان', 'وا', 'تم', 'تن', 'ها', 'هم', 'هن', 'نا', 'كم', 'كن', 'ه', 'ي', 'ة', 'ت', 'ن', 'ا']
+
 function wordForms(word: string) {
   const forms = new Set([word])
-  const irregularForms: Record<string, string> = {
-    drew: 'draw',
-    drawn: 'draw',
-    wrote: 'write',
-    written: 'write',
-    was: 'be',
-    were: 'be',
-    is: 'be',
-    are: 'be',
-    has: 'have',
-  }
 
-  if (irregularForms[word]) forms.add(irregularForms[word])
+  if (irregularEnglishForms[word]) forms.add(irregularEnglishForms[word])
 
   if (/\p{Script=Arabic}/u.test(word)) {
-    const bases = new Set([word])
-    if (word.length > 4 && word.startsWith('ال')) bases.add(word.slice(2))
-    for (const base of [...bases]) {
-      if (base.length > 4 && /^[وفبكل]/u.test(base)) bases.add(base.slice(1))
-    }
-    for (const base of [...bases]) {
-      if (base.length > 4 && base.startsWith('ال')) bases.add(base.slice(2))
+    const queue = [{ value: word, depth: 0 }]
+    const visited = new Set([word])
+    const enqueue = (value: string, depth: number) => {
+      if (value.length < 3 || visited.has(value)) return
+      visited.add(value)
+      forms.add(value)
+      queue.push({ value, depth })
     }
 
-    for (const base of bases) {
-      forms.add(base)
-      if (base.length > 4 && /(?:ها|هم|هن|هما|نا|كم|كن|ه|ي)$/u.test(base)) {
-        forms.add(base.replace(/(?:هما|ها|هم|هن|نا|كم|كن|ه|ي)$/u, ''))
+    while (queue.length) {
+      const { value, depth } = queue.shift()!
+      const irregularForm = irregularArabicForms[value]
+      if (irregularForm) forms.add(irregularForm)
+      if (depth >= 2) continue
+      if (/[ؤئ]/u.test(value)) enqueue(value.replace(/[ؤئ]/gu, 'ا'), depth)
+
+      for (const prefix of arabicPrefixes) {
+        if (value.startsWith(prefix) && value.length - prefix.length >= 3) {
+          enqueue(value.slice(prefix.length), depth + 1)
+        }
       }
-      if (base.length > 4 && /ات$/u.test(base)) {
-        const singular = base.slice(0, -2)
-        forms.add(singular)
-        forms.add(`${singular}ة`)
+      for (const suffix of arabicSuffixes) {
+        if (value.endsWith(suffix) && value.length - suffix.length >= 3) {
+          const base = value.slice(0, -suffix.length)
+          enqueue(base, depth + 1)
+          if (suffix === 'ات') enqueue(`${base}ة`, depth + 1)
+        }
       }
-      if (base.length > 4 && /(?:ون|ين)$/u.test(base)) forms.add(base.slice(0, -2))
-      if (base.length > 4 && /(?:وا|ت|ن)$/u.test(base)) forms.add(base.replace(/(?:وا|ت|ن)$/u, ''))
-      if (base.length > 4 && /ا$/u.test(base)) forms.add(base.slice(0, -1))
-      if (base.length > 4 && /ة$/u.test(base)) forms.add(`${base.slice(0, -1)}ه`)
-      if (base.length > 4 && /ه$/u.test(base)) forms.add(`${base.slice(0, -1)}ة`)
+      if (value.endsWith('ة') && value.length > 4) enqueue(`${value.slice(0, -1)}ه`, depth + 1)
+      if (value.endsWith('ه') && value.length > 4) enqueue(`${value.slice(0, -1)}ة`, depth + 1)
     }
     return forms
   }
@@ -79,11 +94,11 @@ function wordForms(word: string) {
 function termsMatch(answerWords: string[], expectedWords: string[]) {
   if (!expectedWords.length || expectedWords.length > answerWords.length) return false
 
-  return answerWords.some((_, start) => expectedWords.every((expectedWord, offset) => {
-    const answerWord = answerWords[start + offset]
-    if (!answerWord) return false
-    const answerForms = wordForms(answerWord)
-    return [...wordForms(expectedWord)].some((form) => answerForms.has(form))
+  const answerForms = answerWords.map(wordForms)
+  const expectedForms = expectedWords.map(wordForms)
+  return answerForms.some((_, start) => expectedForms.every((expectedWordForms, offset) => {
+    const answerWordForms = answerForms[start + offset]
+    return answerWordForms ? [...expectedWordForms].some((form) => answerWordForms.has(form)) : false
   }))
 }
 
