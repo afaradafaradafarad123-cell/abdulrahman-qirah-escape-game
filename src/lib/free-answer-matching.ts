@@ -2,6 +2,9 @@ function normalizeAnswer(value: string) {
   return value
     .normalize('NFKC')
     .toLocaleLowerCase('en-US')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
     .replace(/[’‘`]/g, "'")
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
@@ -22,6 +25,36 @@ function wordForms(word: string) {
   }
 
   if (irregularForms[word]) forms.add(irregularForms[word])
+
+  if (/\p{Script=Arabic}/u.test(word)) {
+    const bases = new Set([word])
+    if (word.length > 4 && word.startsWith('ال')) bases.add(word.slice(2))
+    for (const base of [...bases]) {
+      if (base.length > 4 && /^[وفبكل]/u.test(base)) bases.add(base.slice(1))
+    }
+    for (const base of [...bases]) {
+      if (base.length > 4 && base.startsWith('ال')) bases.add(base.slice(2))
+    }
+
+    for (const base of bases) {
+      forms.add(base)
+      if (base.length > 4 && /(?:ها|هم|هن|هما|نا|كم|كن|ه|ي)$/u.test(base)) {
+        forms.add(base.replace(/(?:هما|ها|هم|هن|نا|كم|كن|ه|ي)$/u, ''))
+      }
+      if (base.length > 4 && /ات$/u.test(base)) {
+        const singular = base.slice(0, -2)
+        forms.add(singular)
+        forms.add(`${singular}ة`)
+      }
+      if (base.length > 4 && /(?:ون|ين)$/u.test(base)) forms.add(base.slice(0, -2))
+      if (base.length > 4 && /(?:وا|ت|ن)$/u.test(base)) forms.add(base.replace(/(?:وا|ت|ن)$/u, ''))
+      if (base.length > 4 && /ا$/u.test(base)) forms.add(base.slice(0, -1))
+      if (base.length > 4 && /ة$/u.test(base)) forms.add(`${base.slice(0, -1)}ه`)
+      if (base.length > 4 && /ه$/u.test(base)) forms.add(`${base.slice(0, -1)}ة`)
+    }
+    return forms
+  }
+
   if (word.length < 4) return forms
 
   if (word.endsWith('ies') && word.length > 4) forms.add(`${word.slice(0, -3)}y`)
