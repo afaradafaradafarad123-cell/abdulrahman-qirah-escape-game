@@ -1,8 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, Check, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, Expand, Eye, FileUp, KeyRound, Library, ListChecks, Menu, RotateCcw, Settings2, Sparkles, X } from 'lucide-react'
-import { chapters, epilogue, prologue } from '@/src/data/chapters'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, Check, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, Expand, Eye, FileUp, KeyRound, Library, ListChecks, Menu, RotateCcw, Settings2, Sparkles, Volume2, X } from 'lucide-react'
+import { chapters, debriefQuestions, epilogue, prologue, rubricDimensions } from '@/src/data/chapters'
+import { guideClips, type GuideClipId } from '@/src/lib/voice-clips'
+import { coverArt } from '@/src/lib/cover-art'
 import { createEmptySave, defaultSettings, gameDB, isValidSave, type GameSave, type GameSettings } from '@/src/lib/save-system'
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
@@ -35,6 +37,72 @@ function Hotaru({ compact = false }: { compact?: boolean }) {
   </div>
 }
 
+let currentGuideAudio: HTMLAudioElement | null = null
+function stopGuideAudio() {
+  if (currentGuideAudio) { currentGuideAudio.pause(); currentGuideAudio.currentTime = 0; currentGuideAudio = null }
+}
+
+function HotaruGuide({ clipId }: { clipId: GuideClipId }) {
+  const clip = guideClips[clipId]
+  const [typed, setTyped] = useState(0)
+  const [speaking, setSpeaking] = useState(false)
+  const [needsTap, setNeedsTap] = useState(false)
+  const [bouncing, setBouncing] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  const play = useCallback(() => {
+    stopGuideAudio()
+    const audio = new Audio(clip.audio)
+    audioRef.current = audio
+    currentGuideAudio = audio
+    setTyped(0)
+    setNeedsTap(false)
+    audio.onended = () => setSpeaking(false)
+    audio.play().then(() => setSpeaking(true)).catch(() => { setSpeaking(false); setNeedsTap(true) })
+  }, [clip])
+
+  // Speak automatically as soon as the screen appears. If the browser blocks
+  // autoplay (no interaction yet), the first tap anywhere starts her voice.
+  useEffect(() => {
+    play()
+    return () => { if (audioRef.current) audioRef.current.pause(); setSpeaking(false) }
+  }, [play])
+
+  useEffect(() => {
+    if (!needsTap) return
+    const start = () => play()
+    window.addEventListener('pointerdown', start, { once: true })
+    return () => window.removeEventListener('pointerdown', start)
+  }, [needsTap, play])
+
+  useEffect(() => {
+    if (typed >= clip.text.length) return
+    const timer = window.setTimeout(() => setTyped((value) => Math.min(clip.text.length, value + 1)), 26)
+    return () => window.clearTimeout(timer)
+  }, [typed, clip])
+
+  return <div className="hotaru-guide">
+    <button type="button" className={`guide-character${speaking ? ' is-speaking' : ''}${bouncing ? ' is-bouncing' : ''}`}
+      onDoubleClick={play}
+      onClick={() => { setBouncing(true); window.setTimeout(() => setBouncing(false), 450) }}
+      aria-label="هوتارو — اضغط مرتين لسماعها" title="اضغط عليّ مرتين عشان تسمعني">
+      <img src={HOTARU_IMAGE} alt="هوتارو، حارسة مكتبة الحكايات المنسية" />
+      <span className="guide-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i></span>
+    </button>
+    <div className="guide-bubble" onClick={() => setTyped(clip.text.length)} title="اضغط لإظهار النص كاملًا">
+      <span className="speaker-label">هوتارو</span>
+      <p className="bubble-text">
+        <span className="bubble-ghost" aria-hidden="true">{clip.text}</span>
+        <span className="bubble-typed">{clip.text.slice(0, typed)}{typed < clip.text.length && <span className="type-cursor">▍</span>}</span>
+      </p>
+      <div className="guide-actions">
+        <button type="button" className="quiet-button" onClick={(event) => { event.stopPropagation(); play() }}><Volume2 size={15} /> اسمع هوتارو</button>
+        <small>اضغط عليّ مرتين عشان تسمعني</small>
+      </div>
+    </div>
+  </div>
+}
+
 function formatDate(value?: number) {
   if (!value) return 'لا يوجد حفظ بعد'
   return new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(value)
@@ -64,6 +132,11 @@ export default function ReadingGame() {
   const [saving, setSaving] = useState(false)
   const [modal, setModal] = useState<'slots' | 'reset' | 'import' | null>(null)
   const [startedAt, setStartedAt] = useState(Date.now())
+  const [hintLevel, setHintLevel] = useState(0)
+  const [chapterStartedAt, setChapterStartedAt] = useState(Date.now())
+  const [shake, setShake] = useState(false)
+  const [teacherOpen, setTeacherOpen] = useState(false)
+  const [rubric, setRubric] = useState<number[]>([0, 0, 0, 0])
 
   const dialogLines = screen === 'prologue' ? prologue : epilogue
   const activeChapter = chapters[chapterIndex]
@@ -103,7 +176,7 @@ export default function ReadingGame() {
   useEffect(() => {
     if (screen !== 'intro') return
     const reduced = save?.settings.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timer = window.setTimeout(() => { setScreen('menu'); sessionStorage.setItem(INTRO_KEY, '1') }, reduced ? 0 : 5000)
+    const timer = window.setTimeout(() => { setScreen('menu'); sessionStorage.setItem(INTRO_KEY, '1') }, reduced ? 400 : 6000)
     return () => window.clearTimeout(timer)
   }, [screen])
 
@@ -186,8 +259,12 @@ export default function ReadingGame() {
     setExplanation(save?.explanations[chapterKey] ?? '')
     setExtraAnswer(save?.extraAnswers[chapterKey] ?? '')
     setAttempted(Boolean(save?.submittedAnswers[chapterKey])); setFullTextReviewed(false)
+    setHintLevel(0); setChapterStartedAt(Date.now())
     setNotice(''); setScreen('chapter')
-    if (save) void persist({ ...save, currentChapter: chapter.id })
+    if (save) {
+      const returning = (save.attemptCounts[chapterKey] ?? 0) > 0 && !save.completedChapters.includes(chapter.id)
+      void persist({ ...save, currentChapter: chapter.id, returnCounts: { ...(save.returnCounts ?? {}), [chapterKey]: (save.returnCounts?.[chapterKey] ?? 0) + (returning ? 1 : 0) } })
+    }
   }
 
   const toggleEvidence = (id: string) => {
@@ -200,12 +277,17 @@ export default function ReadingGame() {
     const tooMany = selectedEvidence.length !== activeChapter.requiredEvidence
     const needsExtra = Boolean(activeChapter.extraPrompt)
     const missingExtra = needsExtra && extraAnswer.trim().length < 8
-    if (!selectedAnswer || selectedEvidence.length < activeChapter.requiredEvidence || !selectedDistinctSentences || explanation.trim().length < 12 || missingExtra || !fullTextReviewed) {
-      setNotice('أكمل الاستنتاج، واختر الشواهد المطلوبة من جمل مختلفة، ثم اشرح العلاقة بينها. أكمل سؤال المراجعة الإضافي أيضًا.')
-      return
-    }
-    if (tooMany) { setNotice(`اختر ${activeChapter.requiredEvidence} شواهد بالضبط من جمل مختلفة.`); return }
-    if (!evidenceRelevant) { setNotice('بعض الشواهد المختارة لا تسند استنتاجك مباشرة. اختر الجمل التي ترتبط بالمعنى الذي استنتجته.')
+    const returnCard = (message: string) => { setNotice(message); setShake(true); window.setTimeout(() => setShake(false), 550) }
+    if (!selectedAnswer) { returnCard('اختر استنتاجك أولًا، ثم ادعمه بالشواهد.'); return }
+    if (selectedEvidence.length === 0) { returnCard('هذا تخمين: إجابة بلا أي شاهد من النص. القفل لا يفتح بالتخمين، بل بالدليل.'); return }
+    if (selectedEvidence.length < activeChapter.requiredEvidence) { returnCard(`شاهد واحد لا يكفي؛ اختر ${activeChapter.requiredEvidence} شواهد من جمل مختلفة.`); return }
+    if (tooMany) { returnCard(`اختر ${activeChapter.requiredEvidence} شواهد بالضبط من جمل مختلفة.`); return }
+    if (explanation.trim().length < 12) { returnCard('أكمل إطار الشرح: اذكر الاقتباسات وبيّن كيف يقودان معًا إلى استنتاجك.'); return }
+    if (missingExtra) { returnCard('أكمل سؤال فحص التناقض أيضًا قبل تقديم البطاقة.'); return }
+    if (!fullTextReviewed) { returnCard('راجع النص كاملًا وابحث عن تفصيل قد يناقض استنتاجك، ثم علّم خانة المراجعة.'); return }
+    if (!evidenceRelevant) {
+      const tempting = selectedEvidence.find((item) => activeChapter.temptingNotes[item])
+      returnCard(tempting ? `بطاقتك رجعت: ${activeChapter.temptingNotes[tempting]}` : 'بعض الشواهد المختارة لا تسند استنتاجك مباشرة. اختر الجمل التي ترتبط بالمعنى الذي استنتجته.')
       return
     }
     const chapterKey = String(activeChapter.id)
@@ -219,6 +301,7 @@ export default function ReadingGame() {
     }
     if (!answerCorrect || (activeChapter.expectedExtraInterpretation && !extraCorrect)) {
       await persist(draft)
+      setShake(true); window.setTimeout(() => setShake(false), 550)
       setNotice(answerCorrect
         ? 'استنتاجك مدعوم، لكن راجع التفصيل الذي يناقض الرأي الآخر، واربطه بما يقوله النص فعلًا.'
         : 'هذا الاستنتاج لا تدعمه الشواهد بعد. أعد قراءة المقطع، وابحث عن تفصيل يؤيد اختيارك أو يناقضه، ثم حاول مرة أخرى.')
@@ -232,7 +315,8 @@ export default function ReadingGame() {
     if (activeChapter.id === 3) achievements.add('context')
     if (activeChapter.id === 4) achievements.add('detective')
     if (nextCompleted.length === 4) achievements.add('guardian')
-    const next: GameSave = { ...draft, completedChapters: nextCompleted, achievements: [...achievements], score: nextCompleted.length, sceneProgress: 0 }
+    const elapsed = Math.max(1, Math.round((Date.now() - chapterStartedAt) / 1000))
+    const next: GameSave = { ...draft, completedChapters: nextCompleted, achievements: [...achievements], score: nextCompleted.length, sceneProgress: 0, chapterTimes: { ...(save.chapterTimes ?? {}), [chapterKey]: (save.chapterTimes?.[chapterKey] ?? 0) + elapsed } }
     await persist(next)
     setNotice(activeChapter.correctFeedback)
   }
@@ -285,10 +369,11 @@ export default function ReadingGame() {
 
   const replayIntro = () => { setScreen('intro') }
 
-  if (screen === 'intro') return <main className="intro-screen" dir="rtl">
+  if (screen === 'intro') return <main className="intro-screen" dir="rtl" onClick={skipIntro} onKeyDown={skipIntro} tabIndex={0} role="button" aria-label="شاشة البداية — اضغط للتخطي">
     <div className="intro-stars" aria-hidden="true" />
-    <div className="intro-content"><BrandMark /><p className="eyebrow">ABD AL-RAHMAN HISHAM</p><h1>عبدالرحمن هشام</h1><p className="intro-title">THE READING ESCAPE ROOM</p><h2>غرفة الهروب القرائية</h2></div>
-    <button className="intro-skip" onClick={skipIntro}>تخطّي المقدمة <ChevronLeft size={16} /></button>
+    <div className="intro-sparkles" aria-hidden="true">{['✦', '✧', '✦', '✧', '✦', '✧', '✦', '✧'].map((star, index) => <span key={index} className={`intro-sparkle intro-sparkle-${index + 1}`}>{star}</span>)}</div>
+    <div className="intro-content"><BrandMark /><p className="eyebrow">ABD AL-RAHMAN HISHAM</p><h1 className="intro-name">عبدالرحمن هشام</h1><p className="intro-title">THE READING ESCAPE ROOM</p><h2>غرفة الهروب القرائية</h2><p className="intro-press">اضغط في أي مكان للبدء</p></div>
+    <button className="intro-skip" onClick={skipIntro}>تخطَّ المقدمة <ChevronLeft size={16} /></button>
   </main>
 
   return <main className={`game-shell${save?.settings.reducedMotion ? ' reduced-motion' : ''}`} dir="rtl" style={{ '--reading-scale': save?.settings.textScale ?? 1 } as React.CSSProperties}>
@@ -309,12 +394,12 @@ export default function ReadingGame() {
         <div className="menu-buttons"><button className="button-primary" onClick={() => save ? setModal('slots') : setModal('slots')}><BookOpen size={19} />{save ? 'لعبة جديدة' : 'ابدأ المغامرة'}<ChevronLeft size={17} /></button><button className="button-secondary" disabled={!save} onClick={() => save && continueGame(save)}><RotateCcw size={17} /> متابعة الرحلة</button><button className="text-button" onClick={() => setScreen('chapters')}>اختيار فصل <ChevronLeft size={15} /></button></div>
         <div className="menu-links"><button onClick={() => setScreen('settings')}>الإعدادات</button><i /> <button onClick={() => setScreen('credits')}>عن اللعبة</button></div>
       </div>
-      <div className="menu-character"><div className="character-halo" /><Hotaru /><div className="character-caption"><span>حارسة الذكريات</span><strong>هوتارو</strong></div></div>
+      <div className="menu-character"><div className="character-halo" /><HotaruGuide clipId="intro" /></div>
       <div className="menu-footer"><span>لعبة تعليمية مجانية · تعمل محليًا</span><span>تصميم وتطوير عبدالرحمن هشام</span></div>
       {save && <div className="continue-card"><div><span>رحلتك الحالية</span><strong>{save.currentChapter ? `الفصل ${save.currentChapter} · ${chapters[save.currentChapter - 1]?.title ?? 'المكتبة'}` : 'المقدمة'}</strong></div><b>{getCompletion(save)}%</b><span className="continue-date">آخر حفظ {formatDate(save.updatedAt)}</span></div>}
     </section>}
 
-    {screen === 'prologue' && <section className="story-screen"><div className="scene-heading"><span className="eyebrow">مقدمة الحكاية</span><h1>مكتبة الحكايات المنسية</h1><p>قبل أن يبدأ اللغز، اكتشف قوانين المكتبة.</p></div><div className="story-stage"><div className="storybook-art"><div className="story-door"><div className="door-arch" /><BrandMark /><span>مكتبة الحكايات</span></div><div className="floating-book">✧</div><div className="book-pedestal"><span>✦</span></div></div><div className="dialogue-card"><Hotaru compact /><div className="dialogue-content"><span className="speaker-label">هوتارو</span><p className="dialogue-text" onClick={advanceDialogue}>{dialogLines[dialogueIndex]?.slice(0, visibleLength)}{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) && <span className="type-cursor">▍</span>}</p><div className="dialogue-controls"><button className="quiet-button" onClick={() => setHistoryOpen((open) => !open)}><ListChecks size={15} /> سجل الحوار</button><button className="button-primary button-small" onClick={advanceDialogue}>{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) ? 'إظهار النص' : dialogueIndex === dialogLines.length - 1 ? 'إلى المكتبة' : 'التالي'} <ChevronLeft size={15} /></button></div></div></div></div><div className="story-progress"><span>المشهد {dialogueIndex + 1} من {dialogLines.length}</span><div><i style={{ width: `${((dialogueIndex + 1) / dialogLines.length) * 100}%` }} /></div></div></section>}
+    {screen === 'prologue' && <section className="story-screen"><div className="scene-heading"><span className="eyebrow">مقدمة الحكاية</span><h1>مكتبة الحكايات المنسية</h1><p>قبل أن يبدأ اللغز، اكتشف قوانين المكتبة.</p></div><div className="story-stage"><div className="storybook-art"><img className="cover-art" src={coverArt} alt="غلاف غرفة الهروب القرائية: مكتبة مقفلة وكتاب مفتوح وعدسة مكبرة" /><span className="cover-art-caption">مكتبة الحكايات المنسية</span></div><div className="dialogue-card"><Hotaru compact /><div className="dialogue-content"><span className="speaker-label">هوتارو</span><p className="dialogue-text" onClick={advanceDialogue}>{dialogLines[dialogueIndex]?.slice(0, visibleLength)}{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) && <span className="type-cursor">▍</span>}</p><div className="dialogue-controls"><button className="quiet-button" onClick={() => setHistoryOpen((open) => !open)}><ListChecks size={15} /> سجل الحوار</button><button className="button-primary button-small" onClick={advanceDialogue}>{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) ? 'إظهار النص' : dialogueIndex === dialogLines.length - 1 ? 'إلى المكتبة' : 'التالي'} <ChevronLeft size={15} /></button></div></div></div></div><div className="story-progress"><span>المشهد {dialogueIndex + 1} من {dialogLines.length}</span><div><i style={{ width: `${((dialogueIndex + 1) / dialogLines.length) * 100}%` }} /></div></div></section>}
 
     {screen === 'chapters' && <section className="chapter-selection"><div className="page-heading"><div><span className="eyebrow">اختر كتابًا</span><h1>رفوف الذكريات</h1><p>كل قفل يحتاج إلى استنتاج وشواهد من النص وشرح يربط بينهما.</p></div><button className="button-secondary" onClick={() => setScreen('menu')}><Menu size={17} /> القائمة</button></div><div className="memory-banner"><div className="memory-icon"><Library /></div><div><strong>{completed.length === 4 ? 'اكتملت استعادة الذكريات' : `${4 - completed.length} ذكريات تنتظر العودة`}</strong><span>تقدّمك محفوظ على هذا الجهاز</span></div><div className="memory-track"><div style={{ width: `${getCompletion(save ?? createEmptySave(1))}%` }} /></div></div><div className="chapter-grid">{chapters.map((chapter, index) => {
       const unlocked = chapter.id <= bestUnlocked
@@ -329,27 +414,37 @@ export default function ReadingGame() {
       <div className="play-topline"><button className="quiet-button" onClick={() => setScreen('chapters')}><ChevronRight size={17} /> رفوف الذكريات</button><span>الفصل {String(activeChapter.id).padStart(2, '0')} <i /> {activeChapter.environment}</span><span className="chapter-counter">{completed.filter((item) => item < activeChapter.id).length} / 4 ذكريات</span></div>
       <div className="play-heading"><div><span className="eyebrow">{activeChapter.subtitle}</span><h1>{activeChapter.title}</h1><p>{activeChapter.objective}</p></div><div className={`book-token ${isChapterComplete ? 'restored' : ''}`}><BookOpen /><span>{isChapterComplete ? 'ذاكرة مستعادة' : activeChapter.id === 1 ? 'كتاب ينتظر' : 'قفل الذاكرة'}</span></div></div>
       <div className="play-columns"><article className="reading-scroll"><div className="reading-head"><span className="reading-label"><BookOpen size={16} /> النص الأصلي</span><span className="reading-language">ENGLISH · READ CAREFULLY</span></div><div className="passage" lang="en" dir="ltr">{activeChapter.passage.map((sentence, index) => <p key={index}><span className="sentence-number">{index + 1}</span>{sentence}</p>)}</div><div className="reading-note"><Eye size={15} /><span>يمكنك العودة إلى النص في أي وقت. ابحث عن شواهد من جمل مختلفة.</span></div></article>
-        <div className="puzzle-column"><div className="hotaru-prompt"><Hotaru compact /><div><span>هوتارو تسأل</span><strong>{activeChapter.question}</strong></div></div><section className="puzzle-panel"><div className="puzzle-step"><span>١</span><div><h2>{activeChapter.options ? 'اختر استنتاجك' : 'اكتب استنتاجك'}</h2><p>لا يكفي الاستنتاج وحده لفتح القفل.</p></div></div><div className="answer-options" role={activeChapter.options ? 'radiogroup' : undefined} aria-label={activeChapter.options ? 'خيارات الإجابة' : undefined}>{activeChapter.options ? activeChapter.options.map((option) => <button key={option.id} role="radio" aria-checked={selectedAnswer === option.id} className={`answer-option${selectedAnswer === option.id ? ' is-selected' : ''}`} onClick={() => { setSelectedAnswer(option.id); setNotice('') }}><span className="option-letter">{option.id.toUpperCase()}</span><span dir="auto">{option.text}</span><span className="radio-dot" /></button>) : <label className="free-answer"><span>اكتب استنتاجك بجملة واحدة باللغة الإنجليزية، كما يطلب التمرين الأصلي.</span><textarea value={selectedAnswer} onChange={(event) => { setSelectedAnswer(event.target.value); setNotice('') }} rows={2} dir="ltr" lang="en" placeholder="Write your inference here…" /></label>}</div>
+        <div className="puzzle-column"><HotaruGuide clipId={`stage${activeChapter.id}` as GuideClipId} /><div className="hotaru-prompt"><Hotaru compact /><div><span>هوتارو تسأل</span><strong>{activeChapter.question}</strong></div></div><section className={`puzzle-panel${shake ? ' is-shaking' : ''}`}><div className="puzzle-step"><span>١</span><div><h2>{activeChapter.options ? 'اختر استنتاجك' : 'اكتب استنتاجك'}</h2><p>لا يكفي الاستنتاج وحده لفتح القفل.</p></div></div><div className="answer-options" role={activeChapter.options ? 'radiogroup' : undefined} aria-label={activeChapter.options ? 'خيارات الإجابة' : undefined}>{activeChapter.options ? activeChapter.options.map((option) => <button key={option.id} role="radio" aria-checked={selectedAnswer === option.id} className={`answer-option${selectedAnswer === option.id ? ' is-selected' : ''}`} onClick={() => { setSelectedAnswer(option.id); setNotice('') }}><span className="option-letter">{option.id.toUpperCase()}</span><span dir="auto">{option.text}</span><span className="radio-dot" /></button>) : <label className="free-answer"><span>اكتب استنتاجك بجملة واحدة باللغة الإنجليزية، كما يطلب التمرين الأصلي.</span><textarea value={selectedAnswer} onChange={(event) => { setSelectedAnswer(event.target.value); setNotice('') }} rows={2} dir="ltr" lang="en" placeholder="Write your inference here…" /></label>}</div>
           <div className="puzzle-step"><span>٢</span><div><h2>اجمع الشواهد</h2><p>اختر {activeChapter.requiredEvidence} شواهد من جمل مختلفة. <b>{selectedEvidence.length}/{activeChapter.requiredEvidence}</b></p></div></div><div className="evidence-options">{activeChapter.evidenceIds.map((evidence, index) => { const selected = selectedEvidence.includes(evidence); return <button key={evidence} className={`evidence-option${selected ? ' is-selected' : ''}`} onClick={() => toggleEvidence(evidence)} aria-pressed={selected}><span className="evidence-check">{selected ? <Check size={14} /> : index + 1}</span><span dir="ltr" lang="en">{evidence}</span></button> })}</div>
           <div className="puzzle-step"><span>٣</span><div><h2>اشرح الرابط</h2><p>اكتب لماذا تقودك الشواهد إلى استنتاجك.</p></div></div><label className="sr-only" htmlFor="explanation">تفسير العلاقة بين الشواهد والاستنتاج</label><textarea id="explanation" className="explanation-input" value={explanation} onChange={(event) => setExplanation(event.target.value)} placeholder={activeChapter.explanationPrompt} rows={4} dir="auto" />
           {activeChapter.extraPrompt && <div className="extra-question"><label htmlFor="extra-answer">{activeChapter.extraPrompt}</label><textarea id="extra-answer" value={extraAnswer} onChange={(event) => setExtraAnswer(event.target.value)} rows={2} placeholder="أشر إلى التفصيل الذي وجدته في النص…" dir="auto" /></div>}
           <div className="full-text-check"><label><input type="checkbox" checked={fullTextReviewed} onChange={(event) => setFullTextReviewed(event.target.checked)} /> راجعت النص كاملًا وبحثت عن تفصيل قد يناقض استنتاجي.</label></div>
           {!isChapterComplete ? <button className="button-primary submit-answer" onClick={submitAnswer}><KeyRound size={17} /> قدّم الدليل وافتح القفل <ChevronLeft size={16} /></button> : <div className="success-panel"><div className="success-icon"><Check /></div><div><strong>أُعيدت هذه الذاكرة</strong><p>{activeChapter.correctFeedback}</p><button className="button-primary button-small" onClick={finishChapter}>{activeChapter.id === 4 ? 'متابعة إلى الخاتمة' : 'العودة إلى الرفوف'} <ChevronLeft size={15} /></button></div></div>}
           {notice && <div className={`feedback-panel${isReviewCorrect ? ' feedback-positive' : ''}`} role="status"><Sparkles size={17} /><span>{notice}</span></div>}
-          {attempted && selectedAnswer && <button className="text-button hint-button" onClick={() => { setNotice(save?.settings.hintsEnabled ? 'تلميح: أعد قراءة الجمل التي تتحدث عن الفعل أو التفصيل الرئيس. هل يدعم النص اختيارك؟ ابحث عن شاهدين/ثلاثة من جمل مختلفة.' : 'التلميحات متوقفة في الإعدادات.') }}><CircleHelp size={16} /> تلميح يوجّهك إلى النص</button>}
+          {attempted && selectedAnswer && <div className="hint-box"><button className="text-button hint-button" disabled={hintLevel >= 3} onClick={() => {
+            if (!save?.settings.hintsEnabled) { setNotice('التلميحات متوقفة في الإعدادات.'); return }
+            const nextLevel = Math.min(3, hintLevel + 1)
+            setHintLevel(nextLevel)
+            setNotice(activeChapter.hints[nextLevel - 1])
+            if (save) { const key = String(activeChapter.id); void persist({ ...save, hintCounts: { ...(save.hintCounts ?? {}), [key]: (save.hintCounts?.[key] ?? 0) + 1 } }) }
+          }}><CircleHelp size={16} /> {hintLevel === 0 ? 'تلميح يوجّهك إلى النص' : hintLevel < 3 ? `تلميح أقوى (${hintLevel}/3)` : 'استخدمت التلميحات الثلاثة'}</button>{hintLevel > 0 && <span className="hint-count">تلميحات مستخدمة في هذا القفل: {save?.hintCounts?.[String(activeChapter.id)] ?? hintLevel} · تُسجَّل ولا تُعاقَب</span>}</div>}
         </section><div className="chapter-guardian"><Hotaru compact /><p>اقرأ كل النص، ثم قرر. <em>الدليل هو مفتاح القفل.</em></p><button className="quiet-button" onClick={() => setHistoryOpen(true)}><ListChecks size={15} /> سجل الحوار</button></div></div>
       </div>
     </section>}
 
-    {screen === 'epilogue' && <section className="story-screen epilogue-screen"><div className="scene-heading"><span className="eyebrow">نهاية الحكاية</span><h1>عودة النور</h1><p>أربع ذكريات عادت إلى مواضعها.</p></div><div className="restored-books">{chapters.map((chapter) => <span key={chapter.id} className="restored-book"><BookOpen /><small>{chapter.title}</small></span>)}</div><div className="dialogue-card"><Hotaru compact /><div className="dialogue-content"><span className="speaker-label">هوتارو</span><p className="dialogue-text" onClick={advanceDialogue}>{dialogLines[dialogueIndex]?.slice(0, visibleLength)}{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) && <span className="type-cursor">▍</span>}</p><div className="dialogue-controls"><button className="button-primary button-small" onClick={advanceDialogue}>{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) ? 'إظهار النص' : dialogueIndex === dialogLines.length - 1 ? 'عرض النتائج' : 'التالي'} <ChevronLeft size={15} /></button></div></div></div></section>}
+    {screen === 'epilogue' && <section className="story-screen epilogue-screen"><div className="scene-heading"><span className="eyebrow">نهاية الحكاية</span><h1>عودة النور</h1><p>أربع ذكريات عادت إلى مواضعها.</p></div><div className="restored-books">{chapters.map((chapter) => <span key={chapter.id} className="restored-book"><BookOpen /><small>{chapter.title}</small></span>)}</div><HotaruGuide clipId="escape" /><div className="dialogue-card"><Hotaru compact /><div className="dialogue-content"><span className="speaker-label">هوتارو</span><p className="dialogue-text" onClick={advanceDialogue}>{dialogLines[dialogueIndex]?.slice(0, visibleLength)}{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) && <span className="type-cursor">▍</span>}</p><div className="dialogue-controls"><button className="button-primary button-small" onClick={advanceDialogue}>{visibleLength < (dialogLines[dialogueIndex]?.length ?? 0) ? 'إظهار النص' : dialogueIndex === dialogLines.length - 1 ? 'عرض النتائج' : 'التالي'} <ChevronLeft size={15} /></button></div></div></div></section>}
 
-    {screen === 'results' && <section className="results-screen"><div className="results-seal"><BrandMark /></div><span className="eyebrow">اكتملت المغامرة</span><h1>لقد عادت الحكايات المنسية!</h1><p>أعدت الذكريات الأربع إلى المكتبة، وجعلت من الشواهد مفتاحًا لكل استنتاج.</p><div className="results-grid"><article><span>الفصول المكتملة</span><strong>{completed.length} / 4</strong></article><article><span>الإجابات الصحيحة</span><strong>{save?.score ?? 0}</strong></article><article><span>إنجازاتك</span><strong>{save?.achievements.length ?? 0}</strong></article><article><span>زمن الجلسة</span><strong>{Math.max(1, Math.round((Date.now() - startedAt) / 60000))} د</strong></article></div><div className="result-evidence"><h2>الشواهد التي اخترتها</h2>{chapters.map((chapter) => <details key={chapter.id}><summary>{chapter.title} <span>{save?.selectedEvidence[String(chapter.id)]?.length ?? 0} شواهد</span></summary><ul>{(save?.selectedEvidence[String(chapter.id)] ?? []).map((item) => <li key={item} dir="ltr">{item}</li>)}</ul></details>)}</div><div className="results-actions"><button className="button-primary" onClick={() => setScreen('chapters')}>مراجعة الفصول</button><button className="button-secondary" onClick={() => setModal('slots')}>بدء رحلة جديدة</button><button className="text-button" onClick={exportSave}><Download size={16} /> تصدير الحفظ</button><button className="text-button" onClick={() => setScreen('menu')}>القائمة الرئيسية</button></div></section>}
+    {screen === 'results' && <section className="results-screen"><div className="results-seal"><BrandMark /></div><span className="eyebrow">اكتملت المغامرة</span><h1>لقد عادت الحكايات المنسية!</h1><p>أعدت الذكريات الأربع إلى المكتبة، وجعلت من الشواهد مفتاحًا لكل استنتاج.</p><div className="results-grid"><article><span>الفصول المكتملة</span><strong>{completed.length} / 4</strong></article><article><span>الإجابات الصحيحة</span><strong>{save?.score ?? 0}</strong></article><article><span>إنجازاتك</span><strong>{save?.achievements.length ?? 0}</strong></article><article><span>زمن الجلسة</span><strong>{Math.max(1, Math.round((Date.now() - startedAt) / 60000))} د</strong></article></div><div className="result-evidence"><h2>الشواهد التي اخترتها</h2>{chapters.map((chapter) => <details key={chapter.id}><summary>{chapter.title} <span>{save?.selectedEvidence[String(chapter.id)]?.length ?? 0} شواهد</span></summary><ul>{(save?.selectedEvidence[String(chapter.id)] ?? []).map((item) => <li key={item} dir="ltr">{item}</li>)}</ul></details>)}</div><div className="lock-log"><h2>سجل الأقفال</h2><table><thead><tr><th>القفل</th><th>الوقت</th><th>المحاولات</th><th>التلميحات</th><th>العودة إلى النص</th></tr></thead><tbody>{chapters.map((chapter) => { const key = String(chapter.id); const seconds = save?.chapterTimes?.[key] ?? 0; return <tr key={chapter.id}><td>{chapter.title}</td><td>{seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '—'}</td><td>{save?.attemptCounts[key] ?? 0}</td><td>{save?.hintCounts?.[key] ?? 0}</td><td>{save?.returnCounts?.[key] ?? 0}</td></tr> })}</tbody></table></div>
+      <div className="debrief-box"><h2>أسئلة النقاش</h2><ol>{debriefQuestions.map((question) => <li key={question}>{question}</li>)}</ol></div>
+      <div className="rubric-box"><h2>قيّم نفسك (٠–٣ لكل بُعد)</h2>{rubricDimensions.map((dimension, index) => <div className="rubric-row" key={dimension}><span>{dimension}</span><div className="rubric-scores">{[0, 1, 2, 3].map((score) => <button key={score} className={rubric[index] === score ? 'is-selected' : ''} onClick={() => setRubric((values) => values.map((value, i) => i === index ? score : value))} aria-pressed={rubric[index] === score}>{score}</button>)}</div></div>)}</div>
+      <div className="teacher-box"><button className="text-button" onClick={() => setTeacherOpen((open) => !open)}><KeyRound size={16} /> وضع المعلم: مفتاح الإجابات</button>{teacherOpen && <div className="teacher-key">{chapters.map((chapter) => <article key={chapter.id}><h3>{chapter.title} — {chapter.subtitle}</h3><p><strong>الاستنتاج الصحيح:</strong> <span dir="auto">{chapter.teacherKey.inference}</span></p><p><strong>شواهد نموذجية:</strong> <span dir="auto">{chapter.teacherKey.modelEvidence}</span></p><p><strong>الخطأ الشائع:</strong> <span dir="auto">{chapter.teacherKey.commonMistake}</span></p></article>)}</div>}</div>
+      <div className="results-actions"><button className="button-primary" onClick={() => setScreen('chapters')}>مراجعة الفصول</button><button className="button-secondary" onClick={() => setModal('slots')}>بدء رحلة جديدة</button><button className="text-button" onClick={exportSave}><Download size={16} /> تصدير الحفظ</button><button className="text-button" onClick={() => setScreen('menu')}>القائمة الرئيسية</button></div></section>}
 
-    {screen === 'settings' && <section className="settings-screen"><div className="page-heading"><div><span className="eyebrow">تجربتك، على طريقتك</span><h1>الإعدادات</h1><p>تُحفظ تفضيلاتك محليًا على هذا الجهاز.</p></div><button className="button-secondary" onClick={() => setScreen('menu')}><ChevronRight size={17} /> رجوع</button></div><div className="settings-layout"><section className="settings-group"><h2><Eye /> العرض والقراءة</h2><label className="setting-row"><span><strong>حجم النص</strong><small>تغيير حجم النصوص في اللعبة</small></span><select value={save?.settings.textScale ?? 1} onChange={(event) => void setSetting('textScale', Number(event.target.value))}><option value="0.9">صغير</option><option value="1">عادي</option><option value="1.15">كبير</option><option value="1.3">أكبر</option></select></label><label className="setting-row"><span><strong>تقليل الحركة</strong><small>تقليل الحركات والانتقالات</small></span><input type="checkbox" checked={save?.settings.reducedMotion ?? false} onChange={(event) => void setSetting('reducedMotion', event.target.checked)} /></label><button className="setting-row setting-button" onClick={() => void enterFullscreen()}><span><strong>ملء الشاشة</strong><small>التبديل إلى عرض ملء الشاشة</small></span><Expand /></button><button className="setting-row setting-button" onClick={replayIntro}><span><strong>إعادة المقدمة</strong><small>عرض شارة البداية مرة أخرى</small></span><RotateCcw /></button></section><section className="settings-group"><h2><Settings2 /> طريقة اللعب</h2><label className="setting-row"><span><strong>سرعة ظهور الحوار</strong><small>سرعة تأثير الكتابة</small></span><input type="range" min="10" max="70" step="10" value={save?.settings.dialogueSpeed ?? 36} onChange={(event) => void setSetting('dialogueSpeed', Number(event.target.value))} /></label><label className="setting-row"><span><strong>التقدم التلقائي</strong><small>إعداد محفوظ؛ الحوار يتقدم بالنقر</small></span><input type="checkbox" checked={save?.settings.autoAdvance ?? false} onChange={(event) => void setSetting('autoAdvance', event.target.checked)} /></label><label className="setting-row"><span><strong>إتاحة التلميحات</strong><small>تلميح يوجهك نحو الدليل دون كشف الحل</small></span><input type="checkbox" checked={save?.settings.hintsEnabled ?? true} onChange={(event) => void setSetting('hintsEnabled', event.target.checked)} /></label></section><section className="settings-group save-management"><h2><Library /> إدارة الحفظ</h2><p className="local-save-warning">يتم حفظ التقدم على هذا الجهاز والمتصفح فقط. لن تتم مزامنة التقدم تلقائيًا بين الأجهزة، ويمكنك تصدير ملف الحفظ للاحتفاظ بنسخة احتياطية.</p><div className="setting-actions"><button className="button-secondary" onClick={exportSave} disabled={!save}><Download size={16} /> تصدير ملف الحفظ</button><label className="button-secondary file-import"><FileUp size={16} /> استيراد ملف JSON<input type="file" accept="application/json,.json" onChange={(event) => void importSave(event.target.files?.[0])} /></label><button className="button-danger" onClick={() => setModal('reset')} disabled={!save}>مسح التقدم</button></div></section><section className="settings-group achievements-group"><h2><Sparkles /> الإنجازات</h2><div className="achievement-list">{Object.entries(ACHIEVEMENT_LABELS).map(([id, label]) => <span key={id} className={(save?.achievements.includes(id) ? 'achievement unlocked' : 'achievement')}><span>{save?.achievements.includes(id) ? <Check size={14} /> : <KeyRound size={14} />}</span>{label}</span>)}</div></section></div></section>}
+    {screen === 'settings' && <section className="settings-screen"><div className="page-heading"><div><span className="eyebrow">تجربتك، على طريقتك</span><h1>الإعدادات</h1><p>تُحفظ تفضيلاتك محليًا على هذا الجهاز.</p></div><button className="button-secondary" onClick={() => setScreen('menu')}><ChevronRight size={17} /> رجوع</button></div><div className="settings-layout"><section className="settings-group"><h2><Eye /> العرض والقراءة</h2><label className="setting-row"><span><strong>حجم النص</strong><small>تغيير حجم النصوص في اللعبة</small></span><select value={save?.settings.textScale ?? 1} onChange={(event) => void setSetting('textScale', Number(event.target.value))}><option value="0.9">صغير</option><option value="1">عادي</option><option value="1.15">كبير</option><option value="1.3">أكبر</option></select></label><label className="setting-row"><span><strong>تقليل الحركة</strong><small>تقليل الحركات والانتقالات</small></span><input type="checkbox" checked={save?.settings.reducedMotion ?? false} onChange={(event) => void setSetting('reducedMotion', event.target.checked)} /></label><button className="setting-row setting-button" onClick={() => void enterFullscreen()}><span><strong>ملء الشاشة</strong><small>التبديل إلى عرض ملء الشاشة</small></span><Expand /></button><button className="setting-row setting-button" onClick={replayIntro}><span><strong>إعادة المقدمة</strong><small>عرض شارة البداية مرة أخرى</small></span><RotateCcw /></button></section><section className="settings-group"><h2><Settings2 /> طريقة اللعب</h2><label className="setting-row"><span><strong>سرعة ظهور الحوار</strong><small>سرعة تأثير الكتابة</small></span><input type="range" min="10" max="70" step="10" value={save?.settings.dialogueSpeed ?? 36} onChange={(event) => void setSetting('dialogueSpeed', Number(event.target.value))} /></label><label className="setting-row"><span><strong>التقدم التلقائي</strong><small>يتقدم الحوار تلقائيًا بعد اكتمال السطر</small></span><input type="checkbox" checked={save?.settings.autoAdvance ?? false} onChange={(event) => void setSetting('autoAdvance', event.target.checked)} /></label><label className="setting-row"><span><strong>إتاحة التلميحات</strong><small>تلميح يوجهك نحو الدليل دون كشف الحل</small></span><input type="checkbox" checked={save?.settings.hintsEnabled ?? true} onChange={(event) => void setSetting('hintsEnabled', event.target.checked)} /></label></section><section className="settings-group save-management"><h2><Library /> إدارة الحفظ</h2><p className="local-save-warning">يتم حفظ التقدم على هذا الجهاز والمتصفح فقط. لن تتم مزامنة التقدم تلقائيًا بين الأجهزة، ويمكنك تصدير ملف الحفظ للاحتفاظ بنسخة احتياطية.</p><div className="setting-actions"><button className="button-secondary" onClick={exportSave} disabled={!save}><Download size={16} /> تصدير ملف الحفظ</button><label className="button-secondary file-import"><FileUp size={16} /> استيراد ملف JSON<input type="file" accept="application/json,.json" onChange={(event) => void importSave(event.target.files?.[0])} /></label><button className="button-danger" onClick={() => setModal('reset')} disabled={!save}>مسح التقدم</button></div></section><section className="settings-group achievements-group"><h2><Sparkles /> الإنجازات</h2><div className="achievement-list">{Object.entries(ACHIEVEMENT_LABELS).map(([id, label]) => <span key={id} className={(save?.achievements.includes(id) ? 'achievement unlocked' : 'achievement')}><span>{save?.achievements.includes(id) ? <Check size={14} /> : <KeyRound size={14} />}</span>{label}</span>)}</div></section></div></section>}
 
     {screen === 'credits' && <section className="credits-screen"><div className="page-heading"><div><span className="eyebrow">عن المشروع</span><h1>حكاية صُنعت من أجل القراءة</h1></div><button className="button-secondary" onClick={() => setScreen('menu')}><ChevronRight size={17} /> رجوع</button></div><div className="credits-card"><BrandMark /><p>لعبة مغامرة تعليمية تفاعلية، مبنية على مشروع البحث الأصلي حول تشجيع الطلاب على دعم الاستنتاجات بالشواهد النصية.</p><h2>المطور</h2><strong>عبدالرحمن هشام</strong><span>Abd Al-Rahman Hisham</span><p className="credits-rule">اقرأ بعناية · فكّر بعمق · أثبت إجابتك</p><button className="text-button" onClick={() => setScreen('settings')}>الإعدادات <ChevronLeft size={15} /></button></div></section>}
 
-    <footer className="global-footer"><span>غرفة الهروب القرائية</span><span>لعبة مجانية · لا موسيقى ولا مؤثرات صوتية</span></footer>
+    <footer className="global-footer"><span>غرفة الهروب القرائية</span><span>لعبة مجانية · بصوت هوتارو المرشدة</span></footer>
 
     {modal && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setModal(null)}><section className="game-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close" onClick={() => setModal(null)} aria-label="إغلاق"><X /></button>{modal === 'slots' ? <><span className="eyebrow">حفظ محلي · ثلاث خانات</span><h2 id="modal-title">اختر خانة الرحلة</h2><p>يمكنك متابعة حفظ موجود أو بدء رحلة جديدة في خانة فارغة.</p><div className="slot-list">{[1, 2, 3].map((id) => { const item = slots[id - 1]; return <div className="slot-row" key={id}><div className="slot-icon"><BookOpen /></div><div className="slot-details"><strong>الخانة {id}</strong><span>{item ? `${item.completedChapters.length}/4 فصول · آخر حفظ ${formatDate(item.updatedAt)}` : 'فارغة · جاهزة لرحلة جديدة'}</span></div>{item ? <><button className="button-primary button-small" onClick={() => continueGame(item)}>متابعة</button><button className="icon-button" onClick={() => startNewGame(id)} aria-label={`بدء لعبة جديدة في الخانة ${id}`}><RotateCcw /></button></> : <button className="button-primary button-small" onClick={() => void startNewGame(id)}>ابدأ هنا</button>}</div> })}</div></> : modal === 'reset' ? <><span className="eyebrow">إجراء لا يمكن التراجع عنه</span><h2 id="modal-title">مسح التقدم؟</h2><p>سيُحذف الحفظ الحالي من هذا المتصفح. يمكنك تصدير نسخة احتياطية أولًا.</p><div className="modal-actions"><button className="button-secondary" onClick={() => setModal(null)}>إلغاء</button><button className="button-danger" onClick={() => void resetProgress()}>نعم، امسح الحفظ</button></div></> : <><h2 id="modal-title">استيراد ملف حفظ</h2><p>اختر ملف JSON صالحًا. ستطلب اللعبة تأكيدًا قبل استبدال أي تقدم محفوظ.</p></>}</section></div>}
 

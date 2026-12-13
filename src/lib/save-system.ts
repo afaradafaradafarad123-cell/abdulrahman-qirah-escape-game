@@ -22,6 +22,9 @@ export type GameSave = {
   explanations: Record<string, string>
   extraAnswers: Record<string, string>
   attemptCounts: Record<string, number>
+  hintCounts?: Record<string, number>
+  chapterTimes?: Record<string, number>
+  returnCounts?: Record<string, number>
   score: number
   achievements: string[]
   settings: GameSettings
@@ -43,7 +46,7 @@ export function createEmptySave(id: number): GameSave {
   return {
     id, version: 1, playerName: 'قارئ المكتبة', currentChapter: 0,
     completedChapters: [],     sceneProgress: 0, submittedAnswers: {}, selectedEvidence: {},
-    explanations: {}, extraAnswers: {}, attemptCounts: {},
+    explanations: {}, extraAnswers: {}, attemptCounts: {}, hintCounts: {}, chapterTimes: {}, returnCounts: {},
     score: 0, achievements: [], settings: defaultSettings,
     startedAt: now, updatedAt: now, prologueComplete: false,
   }
