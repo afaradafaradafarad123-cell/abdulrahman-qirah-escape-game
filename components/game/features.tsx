@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Award, Check, Download, Volume2 } from 'lucide-react'
 import { extraClips } from '@/src/lib/extra-voice-clips'
 import { coverArt } from '@/src/lib/cover-art'
@@ -28,39 +28,97 @@ export function SpeakerButton({ clipId, label }: { clipId: string; label: string
   </button>
 }
 
-/** Library double door that opens further with golden light after each lock. */
-export function DoorProgress({ opened, total = 4, large = false }: { opened: number; total?: number; large?: boolean }) {
+/** Grand royal library double door; opens further with golden light after each lock. */
+export function DoorProgress({ opened, total = 4, large = false, hero = false }: { opened: number; total?: number; large?: boolean; hero?: boolean }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
   const fraction = Math.min(1, opened / total)
-  const angle = fraction * 62
-  return <div className={`door-progress${large ? ' door-large' : ''}`} role="img" aria-label={`باب المكتبة مفتوح بمقدار ${opened} من ${total} أقفال`}>
-    <svg viewBox="0 0 220 190" aria-hidden="true">
+  const angle = fraction * 68
+  const leaf = (side: 'left' | 'right') => {
+    const left = side === 'left'
+    const x0 = left ? 52 : 160
+    const gems = [0, 1, 2, 3].map((i) => <circle key={i} cx={left ? 76 : 244} cy={118 + i * 42} r="5" fill={i < opened ? '#ffd95e' : '#5b3a7d'} stroke="#d4af37" strokeWidth="1.4" />)
+    return <g style={{ transform: `perspective(700px) rotateY(${left ? angle : -angle}deg)`, transformOrigin: `${left ? 52 : 268}px 170px`, transition: 'transform 1.6s cubic-bezier(.22,.8,.3,1)' }}>
+      <path d={left ? 'M52 286 V118 Q52 44 160 38 V286 Z' : 'M268 286 V118 Q268 44 160 38 V286 Z'} fill={`url(#doorWood${uid})`} stroke="#d4af37" strokeWidth="2.5" />
+      {[0, 1, 2].map((i) => <rect key={i} x={x0 + 16} y={92 + i * 62} width="76" height="48" rx="9" fill="#2a0d42" fillOpacity=".55" stroke="#d4af37" strokeOpacity=".55" strokeWidth="1.6" />)}
+      {[0, 1, 2].map((i) => <path key={`a${i}`} d={`M${x0 + 24} ${132 + i * 62} Q${x0 + 54} ${104 + i * 62} ${x0 + 84} ${132 + i * 62}`} fill="none" stroke="#d4af37" strokeOpacity=".5" strokeWidth="1.4" />)}
+      {gems}
+      <circle cx={left ? 140 : 180} cy="196" r="11" fill="none" stroke="#e8c65a" strokeWidth="4" />
+      <circle cx={left ? 140 : 180} cy="182" r="5" fill="#e8c65a" />
+    </g>
+  }
+  return <div className={`door-progress${large ? ' door-large' : ''}${hero ? ' door-hero' : ''}`} role="img" aria-label={`باب المكتبة مفتوح بمقدار ${opened} من ${total} أقفال`}>
+    <svg viewBox="0 0 320 300" aria-hidden="true">
       <defs>
-        <linearGradient id="doorLight" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fff3c4" /><stop offset="100%" stopColor="#d4af37" />
+        <radialGradient id={`doorLight${uid}`} cx=".5" cy=".42" r=".75">
+          <stop offset="0%" stopColor="#fff8dc" /><stop offset="55%" stopColor="#ffe9a3" /><stop offset="100%" stopColor="#d4af37" />
+        </radialGradient>
+        <linearGradient id={`doorWood${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#5b1a80" /><stop offset="55%" stopColor="#431465" /><stop offset="100%" stopColor="#2a0d42" />
         </linearGradient>
-        <linearGradient id="doorWood" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#4a2566" /><stop offset="100%" stopColor="#35104f" />
+        <linearGradient id={`doorGold${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f6dd8a" /><stop offset="100%" stopColor="#b8860b" />
         </linearGradient>
       </defs>
-      <path d="M30 182 V70 Q30 14 110 10 Q190 14 190 70 V182" fill="none" stroke="#d4af37" strokeWidth="4" />
-      <path d="M42 182 V72 Q42 26 110 22 Q178 26 178 72 V182 Z" fill="#1d0a2e" />
-      <path d="M110 22 Q178 26 178 72 V182 H110 Z" fill="url(#doorLight)" opacity={0.15 + fraction * 0.85} />
-      <path d="M110 22 Q42 26 42 72 V182 H110 Z" fill="url(#doorLight)" opacity={0.15 + fraction * 0.85} />
-      <g style={{ transform: `perspective(500px) rotateY(${angle}deg)`, transformOrigin: '42px 100px', transition: 'transform 1.4s ease' }}>
-        <path d="M42 182 V72 Q42 26 110 22 V182 Z" fill="url(#doorWood)" stroke="#d4af37" strokeWidth="2" />
-        <circle cx="98" cy="108" r="5" fill="none" stroke="#d4af37" strokeWidth="2.4" />
-        {[0, 1, 2, 3].map((i) => <circle key={i} cx="62" cy={62 + i * 30} r="3" fill={i < opened ? '#ffd95e' : '#6b4a8a'} />)}
-      </g>
-      <g style={{ transform: `perspective(500px) rotateY(${-angle}deg)`, transformOrigin: '178px 100px', transition: 'transform 1.4s ease' }}>
-        <path d="M178 182 V72 Q178 26 110 22 V182 Z" fill="url(#doorWood)" stroke="#d4af37" strokeWidth="2" />
-        <circle cx="122" cy="108" r="5" fill="none" stroke="#d4af37" strokeWidth="2.4" />
-        {[0, 1, 2, 3].map((i) => <circle key={i} cx="158" cy={62 + i * 30} r="3" fill={i < opened ? '#ffd95e' : '#6b4a8a'} />)}
-      </g>
+      <ellipse cx="160" cy="290" rx="128" ry="9" fill="#d4af37" opacity={0.12 + fraction * 0.4} />
+      <path d="M34 288 V116 Q34 22 160 16 Q286 22 286 116 V288" fill="none" stroke={`url(#doorGold${uid})`} strokeWidth="7" />
+      <path d="M44 288 V118 Q44 34 160 28 Q276 34 276 118 V288" fill="none" stroke="#d4af37" strokeOpacity=".45" strokeWidth="2" />
+      <rect x="24" y="104" width="18" height="184" rx="6" fill="#35104f" stroke="#d4af37" strokeWidth="2" />
+      <rect x="278" y="104" width="18" height="184" rx="6" fill="#35104f" stroke="#d4af37" strokeWidth="2" />
+      <circle cx="33" cy="96" r="9" fill={`url(#doorGold${uid})`} /><circle cx="287" cy="96" r="9" fill={`url(#doorGold${uid})`} />
+      <path d="M52 286 V118 Q52 44 160 38 Q268 44 268 118 V286 Z" fill="#170726" />
+      <path d="M52 286 V118 Q52 44 160 38 Q268 44 268 118 V286 Z" fill={`url(#doorLight${uid})`} opacity={0.1 + fraction * 0.9} />
+      {fraction > 0 && <g stroke="#fff3c4" strokeWidth="3" strokeLinecap="round" opacity={0.25 + fraction * 0.55}>
+        <path d="M160 150 L96 286" /><path d="M160 150 L160 288" /><path d="M160 150 L224 286" />
+      </g>}
+      {leaf('left')}{leaf('right')}
+      <circle cx="160" cy="30" r="10" fill="#35104f" stroke="#d4af37" strokeWidth="2.5" />
+      <text x="160" y="36" textAnchor="middle" fontSize="13" fill="#ffe9a3">✦</text>
       {fraction > 0 && <g fill="#ffe9a3" className="door-sparkles">
-        <text x="104" y="60" fontSize="15">✦</text><text x="88" y="105" fontSize="11">✧</text><text x="118" y="135" fontSize="12">✦</text>
+        <text x="146" y="92" fontSize="20">✦</text><text x="112" y="168" fontSize="14">✧</text><text x="192" y="150" fontSize="16">✦</text><text x="160" y="232" fontSize="13">✧</text>
       </g>}
     </svg>
     <span className="door-caption">{opened >= total ? 'الباب مفتوح على آخره — هربت من المكتبة!' : `باب المكتبة يفتح تدريجيًا: ${opened} من ${total} أقفال`}</span>
+  </div>
+}
+
+/** Ornate royal padlock; shackle pops open with golden glow when open. */
+export function Padlock({ open = false, size = 44, celebrate = false }: { open?: boolean; size?: number; celebrate?: boolean }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  return <span className={`padlock${open ? ' is-open' : ''}${celebrate ? ' is-celebrating' : ''}`} style={{ width: size, height: size * 1.18 }} role="img" aria-label={open ? 'قفل مفتوح' : 'قفل مغلق'}>
+    <svg viewBox="0 0 100 118" aria-hidden="true">
+      <defs>
+        <linearGradient id={`lockGold${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f6dd8a" /><stop offset="55%" stopColor="#d4af37" /><stop offset="100%" stopColor="#9a7208" />
+        </linearGradient>
+        <linearGradient id={`lockBody${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#5b1a80" /><stop offset="100%" stopColor="#2a0d42" />
+        </linearGradient>
+      </defs>
+      {open && <circle cx="50" cy="66" r="42" fill="#ffe9a3" opacity=".35" className="padlock-glow" />}
+      <g className="padlock-shackle">
+        <path d="M30 58 V40 Q30 14 50 14 Q70 14 70 40 V58" fill="none" stroke={`url(#lockGold${uid})`} strokeWidth="10" strokeLinecap="round" />
+      </g>
+      <rect x="16" y="54" width="68" height="56" rx="13" fill={`url(#lockBody${uid})`} stroke={`url(#lockGold${uid})`} strokeWidth="4" />
+      <rect x="24" y="62" width="52" height="40" rx="9" fill="none" stroke="#d4af37" strokeOpacity=".55" strokeWidth="1.8" />
+      <circle cx="50" cy="80" r="8" fill={open ? '#fff3c4' : '#170726'} stroke="#e8c65a" strokeWidth="3" />
+      <path d="M50 84 L45 98 H55 Z" fill={open ? '#fff3c4' : '#170726'} stroke="#e8c65a" strokeWidth="2" />
+      <circle cx="27" cy="65" r="3" fill="#e8c65a" /><circle cx="73" cy="65" r="3" fill="#e8c65a" />
+      <circle cx="27" cy="99" r="3" fill="#e8c65a" /><circle cx="73" cy="99" r="3" fill="#e8c65a" />
+      {open && <g fill="#ffe9a3" className="padlock-sparkles">
+        <text x="4" y="34" fontSize="17">✦</text><text x="82" y="26" fontSize="14">✧</text><text x="86" y="74" fontSize="15">✦</text><text x="0" y="86" fontSize="13">✧</text>
+      </g>}
+    </svg>
+  </span>
+}
+
+/** Celebratory overlay: big padlock pops open when a chapter lock is solved. */
+export function LockCelebration({ title, onDone }: { title: string; onDone: () => void }) {
+  return <div className="lock-celebration" role="status" aria-label={`فُتح قفل ${title}`} onClick={onDone}>
+    <div className="lock-celebration-rays" aria-hidden="true" />
+    <Padlock open celebrate size={168} />
+    <strong>فُتح القفل!</strong>
+    <span>{title}</span>
+    <small>اضغط للمتابعة</small>
   </div>
 }
 
