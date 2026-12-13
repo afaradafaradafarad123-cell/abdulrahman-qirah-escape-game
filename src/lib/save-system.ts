@@ -4,6 +4,7 @@ import Dexie, { type Table } from 'dexie'
 
 export type GameSettings = {
   textScale: number
+  animationIntensity: number
   dialogueSpeed: number
   reducedMotion: boolean
   hintsEnabled: boolean
@@ -32,7 +33,8 @@ export type GameSave = {
 
 export const defaultSettings: GameSettings = {
   textScale: 1,
-  dialogueSpeed: 36,
+  animationIntensity: 65,
+  dialogueSpeed: 40,
   reducedMotion: false,
   hintsEnabled: true,
   autoAdvance: false,
@@ -69,6 +71,7 @@ export function isValidSave(value: unknown): value is GameSave {
   const validSettings = Boolean(settings) && typeof settings === 'object'
     && typeof settings.reducedMotion === 'boolean' && typeof settings.hintsEnabled === 'boolean'
     && typeof settings.autoAdvance === 'boolean' && typeof settings.textScale === 'number' && settings.textScale >= 0.8 && settings.textScale <= 1.5
+    && typeof settings.animationIntensity === 'number' && settings.animationIntensity >= 0 && settings.animationIntensity <= 100
     && typeof settings.dialogueSpeed === 'number' && settings.dialogueSpeed >= 10 && settings.dialogueSpeed <= 70
   const validEvidence = validRecord(save.selectedEvidence) && Object.values(save.selectedEvidence).every((items) => Array.isArray(items) && items.length <= 5 && items.every((entry) => typeof entry === 'string' && entry.length < 500))
   const validAnswerRecord = validRecord(save.submittedAnswers) && Object.values(save.submittedAnswers).every((entry) => typeof entry === 'string' && entry.length < 2000)
@@ -76,6 +79,7 @@ export function isValidSave(value: unknown): value is GameSave {
   const validAttempts = validRecord(save.attemptCounts) && Object.values(save.attemptCounts).every((entry) => Number.isInteger(entry) && Number(entry) >= 0 && Number(entry) <= 1000)
   return save.version === 1 && Number.isInteger(save.id) && (save.id as number) >= 1 && (save.id as number) <= 3
     && Number.isInteger(save.currentChapter) && (save.currentChapter as number) >= 0 && (save.currentChapter as number) <= 4
+    && Number.isInteger(save.sceneProgress) && (save.sceneProgress as number) >= 0 && (save.sceneProgress as number) <= 5
     && validIds && typeof save.prologueComplete === 'boolean'
     && Array.isArray(save.achievements) && save.achievements.length <= 20 && save.achievements.every((item) => typeof item === 'string' && item.length <= 40)
     && Number.isInteger(save.score) && (save.score as number) >= 0 && (save.score as number) <= 4
