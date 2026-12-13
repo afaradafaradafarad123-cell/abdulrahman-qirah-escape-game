@@ -50,3 +50,5 @@ pnpm build
 React، Next.js، TypeScript، Tailwind CSS، Dexie، وLucide React. تحقّق من تراخيص التبعيات وفق سياسة المؤسسة التعليمية قبل إعادة التوزيع.
 
 <!-- deploy trigger 2026-12-13 -->
+
+<!-- pages deploy 2026-12-13 -->
