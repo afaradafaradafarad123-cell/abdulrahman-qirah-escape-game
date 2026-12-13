@@ -1,6 +1,7 @@
 'use client'
 
 import Dexie, { type Table } from 'dexie'
+import type { TestResult } from '@/src/data/tests'
 
 export type GameSettings = {
   textScale: number
@@ -8,6 +9,8 @@ export type GameSettings = {
   reducedMotion: boolean
   hintsEnabled: boolean
   autoAdvance: boolean
+  soundEnabled?: boolean
+  musicEnabled?: boolean
 }
 
 export type GameSave = {
@@ -31,6 +34,10 @@ export type GameSave = {
   startedAt: number
   updatedAt: number
   prologueComplete: boolean
+  teamName?: string
+  teamMembers?: string[]
+  preTest?: TestResult
+  postTest?: TestResult
 }
 
 export const defaultSettings: GameSettings = {
@@ -39,6 +46,8 @@ export const defaultSettings: GameSettings = {
   reducedMotion: false,
   hintsEnabled: true,
   autoAdvance: false,
+  soundEnabled: true,
+  musicEnabled: true,
 }
 
 export function createEmptySave(id: number): GameSave {
