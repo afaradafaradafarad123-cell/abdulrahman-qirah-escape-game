@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, Expand, Eye, FileUp, KeyRound, ListChecks, Menu, Pause, Play, Presentation, RotateCcw, Settings2, Sparkles, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { chapters, debriefQuestions, epilogue, prologue, rubricDimensions } from '@/src/data/chapters'
 import { guideClips, type GuideClipId } from '@/src/lib/voice-clips'
@@ -9,6 +9,8 @@ import { DoorProgress, SpeakerButton, TeamRolesBar, TestRunner, CertificateButto
 import { preTest, postTest, type TestResult } from '@/src/data/tests'
 import { playSfx, setMusicEnabled, setSoundEnabled, startAmbient, stopAmbient } from '@/src/lib/audio-engine'
 import { coverArt } from '@/src/lib/cover-art'
+import { brandLogo } from '@/src/lib/brand-logo'
+import { installNarrationUnlock, playNarration, setNarrationMuted, stopNarration, unlockNarration } from '@/src/lib/narration'
 import { createEmptySave, defaultSettings, gameDB, isValidSave, type GameSave, type GameSettings } from '@/src/lib/save-system'
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
@@ -21,21 +23,8 @@ const ACHIEVEMENT_LABELS: Record<string, string> = {
 type Screen = 'intro' | 'menu' | 'prologue' | 'chapters' | 'chapter' | 'bridge' | 'epilogue' | 'results' | 'settings' | 'credits' | 'pretest' | 'posttest'
 
 function BrandMark({ small = false }: { small?: boolean }) {
-  const gradientId = useId().replace(/[^a-zA-Z0-9]/g, '')
-  return <span className={`brand-mark${small ? ' brand-mark-small' : ''}`} role="img" aria-label="شعار عبدالرحمن هشام">
-    <svg viewBox="0 0 96 96" aria-hidden="true">
-      <defs>
-        <linearGradient id={`ah-${gradientId}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#22D3EE" />
-          <stop offset=".55" stopColor="#3B82F6" />
-          <stop offset="1" stopColor="#8B5CF6" />
-        </linearGradient>
-      </defs>
-      <path d="M48 5 82 24v48L48 91 14 72V24Z" fill="#103860" stroke={`url(#ah-${gradientId})`} strokeWidth="4" strokeLinejoin="round" />
-      <path d="M48 13 75 28v40L48 83 21 68V28Z" fill="none" stroke="#D4AF37" strokeOpacity=".55" strokeWidth="1.4" strokeLinejoin="round" />
-      <text x="48" y="60" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize="30" fontWeight="700" letterSpacing="1" fill={`url(#ah-${gradientId})`}>AH</text>
-      <path d="m48 20 1.6 4.2L54 26l-4.4 1.8L48 32l-1.6-4.2L42 26l4.4-1.8Z" fill="#D4AF37" />
-    </svg>
+  return <span className={`brand-mark${small ? ' brand-mark-small' : ''}`}>
+    <img src={brandLogo} alt="شعار عبدالرحمن هشام" />
   </span>
 }
 
@@ -46,10 +35,7 @@ function Hotaru({ compact = false }: { compact?: boolean }) {
   </div>
 }
 
-let currentGuideAudio: HTMLAudioElement | null = null
-function stopGuideAudio() {
-  if (currentGuideAudio) { currentGuideAudio.pause(); currentGuideAudio.currentTime = 0; currentGuideAudio = null }
-}
+function stopGuideAudio() { stopNarration() }
 
 function HotaruGuide({ clipId, extraClipId }: { clipId?: GuideClipId; extraClipId?: string }) {
   const clip = extraClipId ? extraClips[extraClipId] : guideClips[clipId as GuideClipId]
@@ -57,32 +43,25 @@ function HotaruGuide({ clipId, extraClipId }: { clipId?: GuideClipId; extraClipI
   const [speaking, setSpeaking] = useState(false)
   const [needsTap, setNeedsTap] = useState(false)
   const [bouncing, setBouncing] = useState(false)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   const play = useCallback(() => {
-    stopGuideAudio()
-    const audio = new Audio(clip.audio)
-    audioRef.current = audio
-    currentGuideAudio = audio
     setTyped(0)
     setNeedsTap(false)
-    audio.onended = () => setSpeaking(false)
-    audio.play().then(() => setSpeaking(true)).catch(() => { setSpeaking(false); setNeedsTap(true) })
+    playNarration(clip.audio, {
+      onPlaying: () => { setSpeaking(true); setNeedsTap(false) },
+      onEnded: () => setSpeaking(false),
+      onBlocked: () => { setSpeaking(false); setNeedsTap(true) },
+    })
   }, [clip])
 
-  // Speak automatically as soon as the screen appears. If the browser blocks
-  // autoplay (no interaction yet), the first tap anywhere starts her voice.
+  // Speak automatically as soon as the screen appears. The splash tap unlocks
+  // audio, so this plays immediately; if the browser still blocks it (e.g.
+  // landing straight on the menu), the clip stays pending in the narration
+  // engine and starts on the first tap/keypress anywhere.
   useEffect(() => {
     play()
-    return () => { if (audioRef.current) audioRef.current.pause(); setSpeaking(false) }
+    return () => { stopNarration(); setSpeaking(false) }
   }, [play])
-
-  useEffect(() => {
-    if (!needsTap) return
-    const start = () => play()
-    window.addEventListener('pointerdown', start, { once: true })
-    return () => window.removeEventListener('pointerdown', start)
-  }, [needsTap, play])
 
   useEffect(() => {
     if (typed >= clip.text.length) return
@@ -106,7 +85,7 @@ function HotaruGuide({ clipId, extraClipId }: { clipId?: GuideClipId; extraClipI
       </p>
       <div className="guide-actions">
         <button type="button" className="quiet-button" onClick={(event) => { event.stopPropagation(); play() }}><Volume2 size={15} /> اسمع هوتارو</button>
-        <small>اضغط عليّ مرتين عشان تسمعني</small>
+        <small>{needsTap ? 'اضغط في أي مكان عشان تسمعني' : 'اضغط عليّ مرتين عشان تسمعني'}</small>
       </div>
     </div>
   </div>
@@ -171,7 +150,10 @@ export default function ReadingGame() {
   useEffect(() => {
     setSoundEnabled(save?.settings.soundEnabled ?? true)
     setMusicEnabled(save?.settings.musicEnabled ?? true)
+    setNarrationMuted(!(save?.settings.soundEnabled ?? true))
   }, [save?.settings.soundEnabled, save?.settings.musicEnabled])
+
+  useEffect(() => { installNarrationUnlock() }, [])
 
   useEffect(() => {
     const begin = () => { if (save?.settings.musicEnabled ?? true) startAmbient() }
@@ -200,12 +182,8 @@ export default function ReadingGame() {
     return () => { active = false }
   }, [])
 
-  useEffect(() => {
-    if (screen !== 'intro') return
-    const reduced = save?.settings.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timer = window.setTimeout(() => { setScreen('menu'); sessionStorage.setItem(INTRO_KEY, '1') }, reduced ? 400 : 6000)
-    return () => window.clearTimeout(timer)
-  }, [screen])
+  // Splash is a start gate: it waits for his tap, which is the interaction
+  // browsers require before any sound. No auto-advance into a silent menu.
 
   const persist = useCallback(async (next: GameSave) => {
     setSaving(true)
@@ -222,7 +200,12 @@ export default function ReadingGame() {
     }
   }, [])
 
-  const skipIntro = () => { sessionStorage.setItem(INTRO_KEY, '1'); setScreen('menu') }
+  const skipIntro = () => {
+    unlockNarration()
+    if (save?.settings.musicEnabled ?? true) startAmbient()
+    sessionStorage.setItem(INTRO_KEY, '1')
+    setScreen('menu')
+  }
 
   const startNewGame = async (slotId: number) => {
     if (slots[slotId - 1] && !window.confirm(`ستستبدل الرحلة الموجودة في الخانة ${slotId}. هل تريد المتابعة؟`)) return

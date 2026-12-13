@@ -4,25 +4,19 @@ import { useRef, useState } from 'react'
 import { Award, Check, Download, Volume2 } from 'lucide-react'
 import { extraClips } from '@/src/lib/extra-voice-clips'
 import { coverArt } from '@/src/lib/cover-art'
+import { brandLogo } from '@/src/lib/brand-logo'
+import { playNarration, stopNarration } from '@/src/lib/narration'
 import { scoreTest, type TestItem, type TestResult } from '@/src/data/tests'
 import { playSfx } from '@/src/lib/audio-engine'
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
 export const HOTARU_IMAGE = `${BASE_PATH}/assets/characters/hotaru.webp`
 
-let currentClipAudio: HTMLAudioElement | null = null
-export function stopClipAudio() {
-  if (currentClipAudio) { currentClipAudio.pause(); currentClipAudio.currentTime = 0; currentClipAudio = null }
-}
+export function stopClipAudio() { stopNarration() }
 export function playClip(id: string, onEnded?: () => void): HTMLAudioElement | null {
   const clip = extraClips[id]
   if (!clip) { onEnded?.(); return null }
-  stopClipAudio()
-  const audio = new Audio(clip.audio)
-  currentClipAudio = audio
-  audio.onended = () => { if (currentClipAudio === audio) currentClipAudio = null; onEnded?.() }
-  audio.play().catch(() => { /* blocked until interaction; caller may retry on tap */ })
-  return audio
+  return playNarration(clip.audio, { onEnded })
 }
 
 export function SpeakerButton({ clipId, label }: { clipId: string; label: string }) {
@@ -193,6 +187,16 @@ export async function downloadCertificate(stats: CertificateStats) {
   for (const [cx, cy] of [[28, 28], [W - 28, 28], [28, H - 28], [W - 28, H - 28], [W / 2, 28], [W / 2, H - 28]] as const) {
     c.save(); c.translate(cx, cy); c.rotate(Math.PI / 4); c.fillRect(-11, -11, 22, 22); c.restore()
   }
+  // Abdulrahman's real logo medallion, top corner
+  try {
+    const logo = await loadImage(brandLogo)
+    const lx = W - 165, ly = 175, lr = 88
+    c.save(); c.beginPath(); c.arc(lx, ly, lr, 0, Math.PI * 2); c.clip()
+    c.drawImage(logo, lx - lr, ly - lr, lr * 2, lr * 2)
+    c.restore()
+    c.strokeStyle = '#d4af37'; c.lineWidth = 4; c.beginPath(); c.arc(lx, ly, lr, 0, Math.PI * 2); c.stroke()
+    c.strokeStyle = '#22d3ee'; c.lineWidth = 2; c.beginPath(); c.arc(lx, ly, lr + 7, 0, Math.PI * 2); c.stroke()
+  } catch { /* optional */ }
   const cx = 1040
   c.textAlign = 'center'
   c.fillStyle = '#d8c9f0'; c.font = '600 34px Georgia, serif'
