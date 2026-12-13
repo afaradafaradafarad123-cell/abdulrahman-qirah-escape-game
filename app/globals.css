@@ -101,6 +101,15 @@ button:disabled { cursor: not-allowed; }
 .text-button { min-height: 42px; padding: 8px 12px; }.text-button:hover, .quiet-button:hover { color: var(--deep); text-decoration: underline; text-underline-offset: 4px; }
 .menu-links { display: flex; align-items: center; gap: 13px; margin-top: 23px; color: #35104f99; font-size: 13px; }
 .menu-links button { padding: 4px 0; border: 0; color: inherit; background: transparent; cursor: pointer; }.menu-links button:hover { color: var(--royal); }.menu-links i, .play-topline > span i { width: 4px; height: 4px; border-radius: 50%; background: var(--gold); }
+.demo-cta { display: flex; align-items: center; gap: 14px; width: min(100%, 460px); margin-top: 18px; padding: 14px 18px; border: 2px solid var(--gold); border-radius: 16px; color: var(--warm-white); background: linear-gradient(135deg, var(--royal), var(--deep)); box-shadow: 0 10px 26px #5b1a8033, inset 0 0 0 1px #d4af3755; cursor: pointer; text-align: start; transition: transform .18s ease, box-shadow .18s ease; }
+.demo-cta:hover { transform: translateY(-2px); box-shadow: 0 14px 32px #5b1a8045, inset 0 0 0 1px #d4af3788; }
+.demo-cta:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.demo-cta-icon { flex: 0 0 auto; display: grid; place-items: center; width: 48px; height: 48px; border: 1.5px solid var(--gold); border-radius: 50%; color: var(--gold); background: #35104f66; }
+.demo-cta-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.demo-cta-copy strong { font-size: 17px; line-height: 1.35; }
+.demo-cta-copy small { color: #f2eafbcc; font-size: 13px; line-height: 1.45; }
+.demo-cta-arrow { flex: 0 0 auto; color: var(--gold); }
+@media (max-width: 640px) { .demo-cta { width: 100%; margin-top: 14px; padding: 12px 14px; gap: 11px; } .demo-cta-icon { width: 42px; height: 42px; } .demo-cta-copy strong { font-size: 15px; } .demo-cta-copy small { font-size: 12px; } }
 .menu-character { position: relative; z-index: 1; align-self: stretch; display: flex; align-items: flex-end; justify-content: center; min-height: 480px; }
 .character-halo { position: absolute; bottom: 10%; width: min(410px, 90%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #a78bfa44 0, #d8c9f055 40%, transparent 72%); }
 .hotaru-frame { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; max-height: 670px; min-height: 360px; }
