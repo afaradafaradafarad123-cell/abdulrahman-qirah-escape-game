@@ -188,7 +188,7 @@ export function TestRunner({ title, intro, items, onDone }: {
       {item.evidenceOptions.map((o) => <button key={o.id} aria-pressed={current.evidence === o.id} className={`evidence-option${current.evidence === o.id ? ' is-selected' : ''}`} onClick={() => { set({ evidence: o.id }); playSfx('clue') }}><span className="evidence-check">{current.evidence === o.id ? <Check size={14} /> : '؟'}</span><span dir="ltr" lang="en">{o.text}</span></button>)}
     </div></div>
     <div className="test-block"><h2>٣ · اختر الشرح الصحيح</h2><div className="answer-options" role="radiogroup" aria-label="خيارات الشرح">
-      {item.explanationOptions.map((o) => <button key={o.id} role="radio" aria-checked={current.explanation === o.id} className={`answer-option${current.explanation === o.id ? ' is-selected' : ''}`} onClick={() => { set({ explanation: o.id }); playSfx('click') }}><span dir="ltr" lang="en">{o.text}</span><span className="radio-dot" /></button>)}
+      {item.explanationOptions.map((o, i) => <button key={o.id} role="radio" aria-checked={current.explanation === o.id} className={`answer-option${current.explanation === o.id ? ' is-selected' : ''}`} onClick={() => { set({ explanation: o.id }); playSfx('click') }}><span className="option-letter">{'ABC'[i]}</span><span dir="ltr" lang="en">{o.text}</span><span className="radio-dot" /></button>)}
     </div></div>
     <button className="button-primary" disabled={!complete} onClick={() => {
       if (index < items.length - 1) { setIndex(index + 1); playSfx('paper') }
